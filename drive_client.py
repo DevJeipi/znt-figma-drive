@@ -132,6 +132,7 @@ class DriveClient:
     def authenticate(self) -> None:
         """Autentica no Google Drive via OAuth 2.0 (ou Service Account se aplicável)."""
         creds = None
+        secrets_error = None
 
         # 1. Tenta autenticar a partir de token_info em memória (Streamlit Cloud Secrets)
         if self.token_info:
@@ -139,7 +140,8 @@ class DriveClient:
                 creds = Credentials.from_authorized_user_info(self.token_info, SCOPES)
                 if creds and creds.expired and creds.refresh_token:
                     creds.refresh(Request())
-            except Exception:
+            except Exception as exc:
+                secrets_error = exc
                 creds = None
 
         # 2. Tenta autenticar a partir de credentials_info (Service Account ou Client Secrets)
@@ -149,7 +151,8 @@ class DriveClient:
                     creds = service_account.Credentials.from_service_account_info(
                         self.credentials_info, scopes=SCOPES
                     )
-            except Exception:
+            except Exception as exc:
+                secrets_error = exc
                 creds = None
 
         # 3. Se não veio de Secrets, tenta o token.json local no disco
@@ -175,6 +178,12 @@ class DriveClient:
                 os.replace(alt_cred_path, self.credentials_path)
 
             if not os.path.exists(self.credentials_path):
+                if secrets_error is not None:
+                    raise DriveError(
+                        "O token do Google Drive nos Secrets expirou ou foi revogado.\n"
+                        f"Detalhe do Google: {secrets_error}\n"
+                        "Gere um novo token.json localmente e atualize os Secrets no Streamlit Cloud."
+                    )
                 raise DriveError(
                     "Credenciais do Google Drive não encontradas.\n"
                     "Certifique-se de que o arquivo 'credentials.json' está presente ou configurado nos Secrets."
